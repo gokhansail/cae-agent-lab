@@ -20,7 +20,7 @@ Correct answers or passing runs **out of 45 per cell** (15 tasks x 3 repeats), V
 | Vector search | local 2026-11-13, cloud 2026-11-14 | 24 (21) | 19 (16) | 41 |
 | Correct page given | local 2026-11-13, cloud 2026-11-14 | 45 | 45 | 45 |
 
-**Code tasks** (5 defects to fix, 10 features to add; the behaviour tests must pass), 2026-11-28:
+**Code tasks** (5 defects to fix, 10 features to add; the test of the task and the project's existing tests must pass), 2026-11-28:
 
 | Condition | Local, thinking on | Local, thinking off | Cloud |
 |---|---|---|---|
@@ -53,6 +53,7 @@ The counts in the last column use the widened key; with the original key none of
 - **Holds in both tests:** the correct page beats vector search. Finding the page is the main loss on search questions, not reading it.
 - **Not shown:** that search helps the local model on search questions. More tasks got better than worse, but 15 tasks are too few to tell. Vector search was not shown to beat keyword search either.
 - **Code tasks:** vector search was not shown to help the local model in either test. Features are the hard part: at most 8 of 30 feature runs pass in any condition.
+- **A passing test was not always enough:** in 10 of the 180 local code runs the test of the task passed but an existing test of the project failed, so the run counts as failed. All 10 were feature tasks with thinking on. The model is not shown the existing tests.
 - **Cloud model:** it is the ceiling here, so these tasks cannot show whether search helps it. Cost was 0.1234 USD for the search runs and 0.2585 USD for the code runs.
 
 ### Example: a search that misses
@@ -145,7 +146,7 @@ The author made these decisions. AI agents often proposed the options.
 | The local model is the main measure; the cloud model is the ceiling. | In an early trial a cloud model passed nearly every task without tools, so only the local model leaves room to measure an effect. The measured runs confirmed this. | The tasks cannot show whether search helps a strong model. |
 | The tool-calling loop was written directly on the model SDKs first; LangGraph came later. | Building the loop once shows what a framework does for you. | There are two forms of the agent to maintain, and only the loop has been measured. |
 | Code tasks work on a real engineering part: a jet engine bracket with a tetrahedral mesh and finite element results. | A synthetic grid is not close to real simulation work. | The data must be downloaded separately because its license statements disagree. All code tasks use this one part. |
-| A code task passes when its behaviour tests pass after the agent has finished. The model's own claim does not count. | Code that runs without an error can still give a wrong result. | Every task needs its own test, and a pass is only as good as that test. |
+| A code task passes when its own test and the project's existing tests pass after the agent has finished. The model's own claim does not count. | Code that runs without an error can still give a wrong result. | Every task needs its own test, and a pass is only as good as that test. |
 | AI agents write the core code, against acceptance tests written first. A lead AI agent reviews it and the author approves it. | The author's time goes into the question, the task set, the evaluation and the decisions. | The code is not a sample of the author's own programming. |
 
 ## Authorship

@@ -17,7 +17,8 @@ Code runs (header task_type "code"): a run passes when the runner's own
 test run passed (outcome "pass"; the model's answer is not read). The cells then
 also show passes split by task type (defect, feature), mean applied edits, mean
 repeated identical edits, mean test runs per run, and the runs whose project
-does not import at the end. All of it is recounted from the turn lines of a
+does not import at the end. A separate section counts the runs whose task test
+passed while the project's existing tests did not. All of it is recounted from the turn lines of a
 loop log or the node lines of a graph log (the tool calls of the graph's search
 node count too).
 
@@ -85,6 +86,9 @@ def load_runs(run_dir, expected_by_task, code_expected=None):
             "correct": (ra.is_pass(outcome) if is_code else
                         ra.is_correct(outcome, last.get("answer"), expected)),
             "grounded": ra.is_grounded(turns, expected),
+            "existing_tests_failed": (
+                is_code and last.get("final_test") == "pass"
+                and last.get("baseline") not in (None, "pass")),
             "input_tokens": sum(t.get("input_tokens", 0) for t in turns),
             "output_tokens": sum(t.get("output_tokens", 0) for t in turns),
             "tool_calls": calls, "time_s": wall, "header": h,
@@ -117,7 +121,11 @@ def cell(runs):
             "mean_repeated_edits": mean_count("repeated_edits"),
             "mean_test_runs": mean_count("test_runs"),
             "project_broken": sum(r["counts"]["project_broken"]
-                                  for r in runs)}
+                                  for r in runs),
+            "existing_tests_failed": {
+                k: sum(r["existing_tests_failed"] and r["kind"] == k
+                       for r in runs)
+                for k in ("defect", "feature")}}
     return {**extra, "cost_usd": sum(costs) if costs else None,
             "n": n, "correct": correct, "wilson": [lo, hi],
             "grounded": sum(r["grounded"] for r in runs),
@@ -337,6 +345,23 @@ HEAD = ["| task | cell | n | correct | correct % (Wilson 95%) | grounded "
         "---|---|"]
 
 
+def existing_tests_section(total):
+    out = ["", "## Task test passed, existing tests failed", "",
+           "Runs whose task test passed while the project's existing tests "
+           "did not; they are not counted as passes.", "",
+           "| cell | n | defect | feature | total |",
+           "|---|---|---|---|---|"]
+    sums = [0, 0, 0]
+    for key, c in total.items():
+        f = c["existing_tests_failed"]
+        counts = (c["n"], f["defect"], f["feature"])
+        sums = [a + b for a, b in zip(sums, counts)]
+        out.append("| %s | %d | %d | %d | %d |"
+                   % (key, *counts, f["defect"] + f["feature"]))
+    out.append("| all | %d | %d | %d | %d |" % (*sums, sums[1] + sums[2]))
+    return out
+
+
 def render(rep):
     r = rep["run"]
     out = ["# Run report: %s" % rep["run_dir"], "",
@@ -374,6 +399,8 @@ def render(rep):
     out += ["", "## Total", ""] + head
     for key, c in rep["total"].items():
         out.append(make_row("all", key, c))
+    if code:
+        out += existing_tests_section(rep["total"])
     out += ["", "## Paired sign test (pairs on task and repeat)", "",
             "| thinking | A | B | pairs | A wins | B wins | p | shown |",
             "|---|---|---|---|---|---|---|---|"]

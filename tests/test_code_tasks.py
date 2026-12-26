@@ -878,5 +878,64 @@ class ReportCode(CodeRunnerBase):
         self.assertEqual(cell["project_broken"], 1)
 
 
+class ReportTaskTestPassedExistingFailed(CodeRunnerBase):
+    TITLE = "Task test passed, existing tests failed"
+
+    def setUp(self):
+        super().setUp()
+        self.write_script("code-d", self.FIX_D)
+        self.run_code(extra=("--tasks", "code-d"))
+        src = self.run_dir("code-a") / "code-d__none__think-off__r1.jsonl"
+        self.lines = self.read(src)
+        src.unlink()
+
+    def log(self, repeat, kind, outcome, thinking="off", **facts):
+        """A copy of the real run log with another header and outcome line."""
+        lines = json.loads(json.dumps(self.lines))
+        lines[0]["header"].update(repeat=repeat, task_kind=kind,
+                                  thinking=thinking)
+        for key in ("final_test", "baseline", "final_test_tail"):
+            lines[-1].pop(key, None)
+        lines[-1].update(outcome=outcome, **facts)
+        path = self.run_dir("code-a") / (
+            "code-d__none__think-%s__r%d.jsonl" % (thinking, repeat))
+        path.write_text("".join(json.dumps(x) + "\n" for x in lines),
+                        encoding="utf-8")
+
+    def section(self):
+        proc = self.report(self.run_dir("code-a"))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("## " + self.TITLE, proc.stdout)
+        part = proc.stdout.split("## " + self.TITLE)[1].split("\n## ")[0]
+        return [ln for ln in part.splitlines() if ln.startswith("|")][2:]
+
+    def test_counted_by_cell_and_task_kind(self):
+        failed = dict(final_test="pass", baseline="fail")
+        self.log(1, "defect", "fail", **failed)
+        self.log(2, "feature", "fail", **failed)
+        self.log(3, "feature", "timeout", final_test="pass",
+                 baseline="timeout")
+        self.log(4, "feature", "pass", final_test="pass", baseline="pass")
+        self.log(5, "feature", "fail", final_test="fail")
+        self.log(6, "defect", "timeout")
+        self.log(7, "defect", "max_tokens")
+        self.log(1, "defect", "fail", thinking="on", **failed)
+        self.assertEqual(self.section(), ["| none/on | 1 | 1 | 0 | 1 |",
+                                          "| none/off | 7 | 1 | 2 | 3 |",
+                                          "| all | 8 | 2 | 2 | 4 |"])
+
+    def test_a_cell_with_none_shows_zero(self):
+        self.log(1, "defect", "max_tokens")
+        self.assertEqual(self.section(), ["| none/off | 1 | 0 | 0 | 0 |",
+                                          "| all | 1 | 0 | 0 | 0 |"])
+
+    def test_search_report_has_no_such_section(self):
+        proc = self.runner(tools="none", run_id="search-a")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        proc = self.report(self.run_dir("search-a"))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn(self.TITLE, proc.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
