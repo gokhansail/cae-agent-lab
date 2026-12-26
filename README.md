@@ -136,6 +136,18 @@ Add `--provider cloud` for the cloud model. For a code task, pass `--project`, `
 - The 2026-11-11 run started from a working tree with uncommitted changes, so its exact code state was not recorded.
 - Time limits depend on the machine. Raw run logs are not committed.
 
+## Design decisions
+
+The author made these decisions. AI agents often proposed the options.
+
+| Decision | Why | What it costs |
+|---|---|---|
+| The local model is the main measure; the cloud model is the ceiling. | In an early trial a cloud model passed nearly every task without tools, so only the local model leaves room to measure an effect. The measured runs confirmed this. | The tasks cannot show whether search helps a strong model. |
+| The tool-calling loop was written directly on the model SDKs first; LangGraph came later. | Building the loop once shows what a framework does for you. | There are two forms of the agent to maintain, and only the loop has been measured. |
+| Code tasks work on a real engineering part: a jet engine bracket with a tetrahedral mesh and finite element results. | A synthetic grid is not close to real simulation work. | The data must be downloaded separately because its license statements disagree. All code tasks use this one part. |
+| A code task passes when its behaviour tests pass after the agent has finished. The model's own claim does not count. | Code that runs without an error can still give a wrong result. | Every task needs its own test, and a pass is only as good as that test. |
+| AI agents write the core code, against acceptance tests written first. A lead AI agent reviews it and the author approves it. | The author's time goes into the question, the task set, the evaluation and the decisions. | The code is not a sample of the author's own programming. |
+
 ## Authorship
 
 The code was written by AI coding agents (Claude Code) under the author's direction. A lead AI agent reviewed the diffs, and the author approved the changes.
