@@ -50,6 +50,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -203,6 +204,21 @@ def disk_bytes(folder):
     return sum(p.stat().st_size for p in folder.rglob("*") if p.is_file())
 
 
+def replace_with_retry(src, dst):
+    """os.replace that waits out a short PermissionError.
+
+    On Windows a virus scanner, the indexer or a folder walk can hold a file open for a
+    moment, and the rename is refused. Waits add up to under 30 seconds.
+    """
+    for wait in (0.1, 0.2, 0.5, 1, 2, 4, 4, 4, 4, 4, 4):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            time.sleep(wait)
+    os.replace(src, dst)
+
+
 def swap_in(staging, data_dir, names):
     """Replace data_dir/<name> by staging/<name> for each name; the old one is restored on failure."""
     done = []
@@ -214,15 +230,15 @@ def swap_in(staging, data_dir, names):
                 old = data_dir / (".old-" + name)
                 if old.exists():
                     force_rmtree(old)
-                os.replace(dest, old)
+                replace_with_retry(dest, old)
             done.append((dest, old))
-            os.replace(staging / name, dest)
+            replace_with_retry(staging / name, dest)
     except OSError:
         for dest, old in reversed(done):
             if dest.exists():
                 force_rmtree(dest)
             if old:
-                os.replace(old, dest)
+                replace_with_retry(old, dest)
         raise
     for _dest, old in done:
         if old and old.exists():

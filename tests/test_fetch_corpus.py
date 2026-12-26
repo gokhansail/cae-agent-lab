@@ -7,6 +7,7 @@ command, no VTK, no network.
 Run them with: uv run --no-project --python 3.12 python -m unittest discover -s tests
 """
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -16,6 +17,7 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 FETCHER = Path(__file__).resolve().parent.parent / "eval" / "fetch_corpus.py"
 
@@ -256,6 +258,68 @@ class FetchCorpusTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("class pages: 2; example files: 3", out)
         self.assertTrue((self.target / "vtk-class-reference" / "classvtkActor.html").is_file())
+
+
+def load_fetcher():
+    spec = importlib.util.spec_from_file_location("fetch_corpus_under_test", FETCHER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class SwapInRetryTests(unittest.TestCase):
+    """Windows may refuse a rename for a moment while another process holds a file open."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        root = Path(self._tmp.name)
+        self.staging = root / "staging"
+        self.data = root / "data"
+        for base, text in ((self.staging, "new"), (self.data, "old")):
+            (base / "part").mkdir(parents=True)
+            (base / "part" / "f.txt").write_text(text, encoding="utf-8")
+        self.fetcher = load_fetcher()
+        self.real_replace = os.replace
+        self.calls = 0
+        patcher = mock.patch("time.sleep")
+        self.sleep = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def swap(self, error, times=None):
+        """Run swap_in while moving the new data into place raises error (times: None = always)."""
+        def replace(src, dst):
+            if Path(src) == self.staging / "part":
+                self.calls += 1
+                if times is None or self.calls <= times:
+                    raise error
+            self.real_replace(src, dst)
+
+        with mock.patch("os.replace", replace):
+            self.fetcher.swap_in(self.staging, self.data, ["part"])
+
+    def content(self):
+        return (self.data / "part" / "f.txt").read_text(encoding="utf-8")
+
+    def test_brief_permission_error_is_retried(self):
+        self.swap(PermissionError(13, "in use"), times=3)
+        self.assertEqual(self.content(), "new")
+        self.assertEqual(self.calls, 4)
+        self.assertEqual(sorted(p.name for p in self.data.iterdir()), ["part"])
+
+    def test_lasting_permission_error_raises_and_restores_the_old_data(self):
+        with self.assertRaises(PermissionError):
+            self.swap(PermissionError(13, "in use"))
+        self.assertEqual(self.content(), "old")
+        self.assertGreater(self.calls, 1)
+        self.assertLessEqual(sum(c.args[0] for c in self.sleep.call_args_list), 30)
+
+    def test_other_os_errors_are_not_retried(self):
+        with self.assertRaises(OSError):
+            self.swap(OSError(28, "no space left"))
+        self.assertEqual(self.calls, 1)
+        self.sleep.assert_not_called()
+        self.assertEqual(self.content(), "old")
 
 
 if __name__ == "__main__":
