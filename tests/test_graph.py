@@ -533,17 +533,19 @@ class CodeTaskTests(GraphCase):
     def test_the_work_node_ends_at_fifteen_model_turns_with_turn_limit(self):
         project = self.project_fixture()
         reads = [use("read_file", path="a.py") for _ in range(15)]
-        self.graph([end("value")] + reads + [end("pass\nok")],
+        self.graph([end("value")] + reads + [end("pass\nok"), end("done"),
+                                             end("pass\nok")],
                    question=CODE_QUESTION, project=project)
         self.assertEqual(self.proc.returncode, 0, self.proc.stderr)
         work = self.nodes[2]
         self.assertEqual(work["node"], "work")
         self.assertEqual(work["end_reason"], "turn_limit")
         self.assertEqual(len(work["tool_calls"]), 15)
-        # The flow goes on with the review, which got the 17th model call.
+        # The flow goes on with the review, the 17th model call. No test was
+        # run, so its "pass" does not stand and a second round follows.
         self.assertEqual(self.nodes[3]["node"], "review")
-        self.assertEqual(self.nodes[3]["verdict"], "pass")
-        self.assertEqual(len(self.received), 17)
+        self.assertEqual(self.nodes[3]["verdict"], "revise")
+        self.assertEqual(len(self.received), 19)
 
     def test_a_broken_round_is_undone_before_the_next_round(self):
         project = self.project_fixture()
@@ -591,6 +593,87 @@ class CodeTaskTests(GraphCase):
         self.assertEqual(self.proc.returncode, 0, self.proc.stderr)
         self.assertEqual(self.last["outcome"], "answer")
         self.assertEqual(self.last["answer"], "fixed")
+
+
+class UnfinishedLastRoundTests(GraphCase):
+    def check_unfinished(self, outcome):
+        self.assertEqual(self.proc.returncode, 1, self.proc.stderr)
+        self.assertNotIn("Traceback", self.proc.stderr)
+        self.assertEqual(self.last["outcome"], outcome, self.last)
+        self.assertNotIn("answer", self.last)
+        self.assertTrue(self.last.get("message"))
+        self.assertEqual(self.proc.stdout.strip(), "")
+
+    def test_a_last_round_at_the_turn_limit_is_not_an_answer(self):
+        reads = [use("read_file", "vtkSphereSource",
+                     path="vtkSphereSource.html") for _ in range(10)]
+        self.graph([end("sphere")] + reads + [end("pass\nok")])
+        self.check_unfinished("turn_limit")
+
+    def test_a_last_round_stopped_on_a_repeated_edit_is_not_an_answer(self):
+        same = edit("a.py", "VALUE = 1", "VALUE = 1")
+        self.graph([end("value"), same, same, same, end("revise\nagain"),
+                    same, same, same, end("pass\nok")],
+                   question=CODE_QUESTION, project=self.project_fixture())
+        self.check_unfinished("repeated_edit")
+
+    def test_an_unexpected_stop_reason_is_an_error(self):
+        self.graph([end("sphere"), t("pause_turn", text="vtkSphereSource"),
+                    end("pass\nok")])
+        self.check_unfinished("error")
+        self.assertIn("pause_turn", self.last["message"])
+
+
+class CodeReviewProgramCheckTests(GraphCase):
+    def reviews(self):
+        return [n for n in self.nodes if n["node"] == "review"]
+
+    def check_overruled(self, first_round, note_part):
+        self.graph([end("value")] + first_round
+                   + [end("done"), end("pass\nlooks fine"),
+                      edit("a.py", "VALUE = ", "VALUE = 2  # "),
+                      use("run_test"), end("fixed"), end("pass\nok")],
+                   question=CODE_QUESTION, project=self.project_fixture())
+        self.assertEqual(self.proc.returncode, 0, self.proc.stderr)
+        self.assertEqual([r["verdict"] for r in self.reviews()],
+                         ["revise", "pass"])
+        self.assertIn(note_part, self.reviews()[0]["note"])
+
+    def test_a_round_that_never_ran_the_test_is_revise(self):
+        self.check_overruled([], "have not run the test")
+
+    def test_a_failing_last_test_is_revise(self):
+        self.check_overruled([use("run_test")], "result was fail")
+
+    def test_an_edit_after_a_passing_test_is_revise(self):
+        self.check_overruled(
+            [edit("a.py", "VALUE = 1", "VALUE = 2"), use("run_test"),
+             edit("a.py", "VALUE = 2", "VALUE = 3")],
+            "changed a file after the last test run")
+
+
+class BrokenLastRoundTests(GraphCase):
+    def run_two_rounds(self, project, old, new):
+        self.graph([end("value"), end("nothing"), end("pass\nok"),
+                    edit("a.py", old, new), use("run_test"), end("done"),
+                    end("pass\nok")],
+                   question=CODE_QUESTION, project=project)
+        self.assertEqual(self.proc.returncode, 0, self.proc.stderr)
+
+    def test_a_last_round_that_breaks_the_project_is_undone(self):
+        project = self.project_fixture()
+        before = (project[0] / "a.py").read_bytes()
+        self.run_two_rounds(project, "VALUE = 1", "VALUE = (")
+        self.assertEqual((project[0] / "a.py").read_bytes(), before)
+        self.assertIn("undone", self.last.get("message", ""))
+        self.assertIsNone(self.last["last_test"])
+
+    def test_changes_are_kept_when_the_round_started_broken(self):
+        project = self.project_fixture("VALUE = (\n")
+        self.run_two_rounds(project, "VALUE = (", "VALUE = [")
+        self.assertEqual((project[0] / "a.py").read_text(encoding="utf-8"),
+                         "VALUE = [\n")
+        self.assertNotIn("undone", self.last.get("message", ""))
 
 
 class DocsServerFailureTests(GraphCase):
@@ -693,6 +776,21 @@ class RunnerAgentOptionTests(Env):
         self.assertFalse(self.run_dir("x").exists())
 
 
+class RunnerGraphRepeatedEditTests(CodeRunnerBase):
+    def test_a_repeated_edit_run_is_still_scored_and_counted(self):
+        same = edit("a.py", "no such text", "x")
+        self.write_script("code-d", [end("value"), same, same, same,
+                                     end("revise\nagain"), same, same, same,
+                                     end("pass\nok")])
+        proc = self.run_code(tools="keyword", run_id="code-r",
+                             extra=("--tasks", "code-d", "--agent", "graph"))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        out = self.outcome("code-d", tool="keyword", run_id="code-r")
+        self.assertEqual(out["loop_outcome"], "repeated_edit", out)
+        self.assertEqual(out["outcome"], "fail", out)
+        self.assertEqual(out["final_test"], "fail")
+
+
 class RunnerGraphCodeTests(CodeRunnerBase):
     def run_graph(self, turns, run_id="code-g"):
         self.write_script("code-d", turns)
@@ -707,12 +805,15 @@ class RunnerGraphCodeTests(CodeRunnerBase):
 
     def test_the_final_test_decides_not_the_model_nor_the_review(self):
         out = self.run_graph([end("value"), end("All fixed, tests pass."),
+                              end("pass\nlooks fixed"),
+                              end("All fixed, really."),
                               end("pass\nlooks fixed")])
         self.assertEqual(out["outcome"], "fail", out)
         self.assertEqual(out["final_test"], "fail")
         lines = self.cell("code-d", tool="keyword", run_id="code-g")
         self.assertEqual([ln["node"] for ln in lines if "node" in ln],
-                         ["rewrite", "search", "work", "review"])
+                         ["rewrite", "search", "work", "review",
+                          "work", "review"])
 
 
 if __name__ == "__main__":

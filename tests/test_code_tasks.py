@@ -464,6 +464,25 @@ class RunTestToolTests(CliProject):
         self.assertEqual(env["KEEP_ME"], "1")
         self.assertTrue(os.path.isabs(env["BRACKET_DATA_DIR"]))
 
+    def test_run_env_drops_secret_names_in_any_part(self):
+        sys.path.insert(0, str(ROOT))
+        from caeagent.projecttest import run_env
+        secret = ("AWS_SECRET_ACCESS_KEY", "aws_access_key_id", "SSH_KEY",
+                  "OPENAI_APIKEY", "TOKEN_FILE", "CLIENT_SECRETS",
+                  "PGPASSWORD_PASSWORD", "DB_PASSWD", "MYSQL_PWD",
+                  "GOOGLE_APPLICATION_CREDENTIALS", "X_CREDENTIAL_FILE")
+        kept = ("PWD", "OLDPWD", "SystemRoot", "TEMP", "KEYBOARD_LAYOUT",
+                "MONKEYS", "TOKENIZERS_PARALLELISM")
+        saved = dict(os.environ)
+        try:
+            os.environ.update({name: "v" for name in secret + kept})
+            env = {name.upper() for name in run_env(self.data)}
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+        self.assertEqual([n for n in secret if n.upper() in env], [])
+        self.assertEqual([n for n in kept if n.upper() not in env], [])
+
     def test_no_absolute_local_path_reaches_the_model(self):
         for test in ("misc_checks.Misc.test_project_error",
                      "misc_checks.Misc.test_noisy",

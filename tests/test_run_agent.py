@@ -716,6 +716,39 @@ class SignTestTests(ReportCase):
         self.assertEqual(self.sign("on")["wins_b"], 6)
 
 
+class SignTestByTaskTests(ReportCase):
+    TASKS7 = ["s%d" % i for i in range(7)]
+
+    def setUp(self):
+        super().setUp()
+        self.tasks.write_text("".join(
+            '[[task]]\nid = "%s"\ntype = "search"\nprompt = "p"\n'
+            'difficulty = "easy"\nexpected_classes = ["vtkTarget"]\n\n' % t
+            for t in self.TASKS7), encoding="utf-8")
+        # Right answers out of 3 repeats per task: (keyword, vector).
+        right = [(3, 0)] * 3 + [(2, 1), (1, 2), (3, 3), (0, 0)]
+        for task, counts in zip(self.TASKS7, right):
+            for tool, n in zip(("keyword", "vector"), counts):
+                for rep in (1, 2, 3):
+                    self.add(task, tool, "off", rep,
+                             answer="vtkTarget" if rep <= n else "vtkOther")
+
+    def test_each_task_counts_once(self):
+        proc = self.report(self.rd)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        text = proc.stdout
+        self.assertIn("## Paired sign test by task", text)
+        section = text.split("## Paired sign test by task")[1]
+        section = section.split("## Per task")[0]
+        self.assertIn("| off | keyword | vector | 7 | 4 | 1 | 2 | 0.3750 |",
+                      section)
+        self.assertIn("Repeats of one task are not independent, so this test "
+                      "counts each task once; it was added after the runs.",
+                      section)
+        # The table over task and repeat pairs stays.
+        self.assertIn("## Paired sign test (pairs on task and repeat)", text)
+
+
 class SystemPromptTests(Env):
     """Per-condition system prompt files."""
 

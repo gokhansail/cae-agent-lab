@@ -152,7 +152,7 @@ class ReferenceSolutions(unittest.TestCase):
                  if "too slow:" in (EVAL / "behaviour_tests" / (
                      t["test"].split(".")[0] + ".py")).read_text(
                          encoding="utf-8")]
-        sys.stderr.write("\nD-45: seconds of run_test on the reference "
+        sys.stderr.write("\nseconds of run_test on the reference "
                          "solution (%s)\n" % time.strftime("%Y-%m-%d"))
         for task_id in timed:
             sys.stderr.write("  %s: host %s, docker %s\n" % (

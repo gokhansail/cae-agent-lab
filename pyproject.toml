@@ -1,7 +1,7 @@
 [project]
 name = "cae-agent-lab"
 version = "0.0.0"
-description = "A small multi-agent system for VTK documentation and code tasks, with measured quality, cost and latency."
+description = "A small agent system for VTK documentation questions and code tasks, measured with a local and a cloud model."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = []

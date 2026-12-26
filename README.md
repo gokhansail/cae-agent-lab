@@ -2,6 +2,8 @@
 
 A small agent system that answers questions about VTK (the Visualization Toolkit, used to post-process and visualize simulation results) and fixes or extends VTK code in Python. It measures one question: how far does a small local model get on VTK questions and code tasks, with and without documentation search, compared with a cloud model?
 
+**Short answer.** The local model names the right VTK class in 45 of 45 runs when it is given the right documentation page, but in only about half of them when it has to search for that page. With 15 tasks, the gain from search itself is not shown. The cloud model passes nearly every task without search.
+
 ## Results
 
 Correct answers or passing runs **out of 45 per cell** (15 tasks x 3 repeats), VTK 9.7.1. Local model: `qwen3:8b` on Ollama. Cloud model: `claude-haiku-5-5` on the Anthropic API.
@@ -27,21 +29,42 @@ Correct answers or passing runs **out of 45 per cell** (15 tasks x 3 repeats), V
 
 The cloud model ran with thinking on only.
 
+Many local code runs did not fail on the code itself but stopped at a size limit (4,096 output tokens per call, or the 8,192-token context). Runs out of 45 that ended this way, with thinking on / off: no search 23 / 10, vector search 15 / 9. These numbers describe the model within these limits.
+
 "Correct page given" puts the documentation page of an expected class into the prompt. That page names the answer class, so that row is an upper bound, not a result a search can be expected to reach.
 
 **Answer key change.** After the search results were seen, the key of one task (`search-05`) was widened to accept two more classes. Numbers above use the widened key. Where the original key gives a different total, it is in brackets.
 
 ### What the numbers show
 
-A comparison counts as shown only if it passes the threshold in the measurement plan: on the same task and repeat, the better condition wins at least 5 more pairs than it loses, and a two-sided sign test gives p < 0.05.
+Two tests are reported. The **planned test** compares runs in pairs (same task, same repeat): the better condition must win at least 5 more pairs than it loses, with p < 0.05 in a two-sided sign test. It treats the 3 repeats of a task as independent, but they mostly agree with each other, so it overstates the evidence. The **test by task** was added after the runs. It counts each of the 15 tasks once and is the one to rely on.
 
-- **Passes:** keyword search beats no search for the local model with thinking off (either key). The correct page beats vector search for the local model at both thinking settings (either key).
-- **Passes only with the widened key:** vector search beats no search for the local model, at both thinking settings. With the original key it is not shown.
-- **Does not pass:** keyword search against no search with thinking on; vector search against keyword search; any tool condition against no search for the cloud model.
-- **Code tasks, negative result:** vector search was not shown to help the local model, at either thinking setting.
-- The local model knows which class to name far more often when it has the right page. Finding that page is the main loss on search questions.
-- Code features are the hard part for the local model: it passes at most 8 of 30 feature runs in any condition.
-- The cloud model is the ceiling here: it passes nearly every task without any tool. Cloud cost was 0.1234 USD for the search runs and 0.2585 USD for the code runs.
+| Local model, search questions | Thinking | Planned test | Test by task: better / worse, p |
+|---|---|---|---|
+| Correct page against vector search | on | shown | 9 / 0, p = 0.004 |
+| Correct page against vector search | off | shown | 9 / 0, p = 0.004 |
+| Keyword search against no search | on | not shown | 7 / 2, p = 0.180 |
+| Keyword search against no search | off | shown | 6 / 1, p = 0.125 |
+| Vector search against no search | on | shown with the widened key only | 7 / 2, p = 0.180 |
+| Vector search against no search | off | shown with the widened key only | 5 / 2, p = 0.453 |
+
+The counts in the last column use the widened key; with the original key none of these conclusions changes.
+
+- **Holds in both tests:** the correct page beats vector search. Finding the page is the main loss on search questions, not reading it.
+- **Not shown:** that search helps the local model on search questions. More tasks got better than worse, but 15 tasks are too few to tell. Vector search was not shown to beat keyword search either.
+- **Code tasks:** vector search was not shown to help the local model in either test. Features are the hard part: at most 8 of 30 feature runs pass in any condition.
+- **Cloud model:** it is the ceiling here, so these tasks cannot show whether search helps it. Cost was 0.1234 USD for the search runs and 0.2585 USD for the code runs.
+
+### Example: a search that misses
+
+Question: "Which class converts values stored per node into values stored per element?" The expected answer is `vtkPointDataToCellData`. The local model, with thinking off, gave the same result in all 3 repeats:
+
+| Condition | What happened | Answer |
+|---|---|---|
+| Vector search | Searched for "converts values stored per node into values stored per element". The expected class was not in the results; the first one was `vtkOBBNode`. | `vtkOBBNode` (wrong) |
+| Correct page given | No search | `vtkPointDataToCellData` (correct) |
+
+The question says "node" and "element"; VTK says "point" and "cell".
 
 Per-task tables and all paired tests: [`docs/results/`](docs/results/README.md).
 
@@ -59,7 +82,7 @@ flowchart LR
     V -->|pass, or rounds used up| E([result])
 ```
 
-- **Graph.** One model does the rewrite, work and review steps. Each step gets only what it needs, not the earlier turns. On search questions a program check overrules the review if the answer names a class that no tool result contains. With `--search none` the graph starts at the work step.
+- **Graph.** One model does the rewrite, work and review steps. Each step gets only what it needs, not the earlier turns. Program checks can overrule the review: on search questions when the first class named in the answer appears in no tool result, on code tasks when the last test run did not pass. With `--search none` the graph starts at the work step.
 - **Loop.** Written directly on the Ollama and Anthropic SDKs, with no agent framework. At most 10 model turns for a question and 15 for a code task. It writes a JSON-lines run log.
 - **Search.** Three backends: keyword, BM25 and vector (`nomic-embed-text` embeddings stored in Chroma, ranked exactly by cosine distance).
 - **MCP server.** `caeagent docs-server` offers `search_docs` and `read_file` over stdio (Model Context Protocol). The graph always uses it; the loop can, with `--docs mcp`.
@@ -68,6 +91,7 @@ flowchart LR
 ## Not measured or not done
 
 - The graph runs but has not been measured.
+- BM25 search was not part of the measured agent runs.
 - Container test execution (`--sandbox docker`) is written but was never run against a real Docker engine.
 - There is no web service.
 - All measured results used the hand-written loop, with tests run on the host.
@@ -76,7 +100,7 @@ flowchart LR
 
 Needs [uv](https://docs.astral.sh/uv/) and git. Local runs and vector search need [Ollama](https://ollama.com) running. Cloud runs need `ANTHROPIC_API_KEY` and are billed.
 
-**Warning:** in the default `host` mode, code tasks run model-written code on your own machine. Keys and tokens are removed from its environment, but it is not isolated.
+**Warning:** in the default `host` mode, code tasks run model-written code on your own machine. Environment variables whose names look like keys, tokens, secrets or passwords are removed, but the code is not isolated from your files or network.
 
 ```
 # install (Python 3.12 and pinned packages)

@@ -7,8 +7,11 @@
     work     search task: the model answers, with the documentation tools;
              code task: the edit / run_test loop, at most 15 model turns
     review   the same model reads the answer (code: the diff and the last
-             test output too) and says `pass` or `revise` with a note; for a
-             search task a program check overrules it (see Run.review)
+             test output too) and says `pass` or `revise` with a note; a program
+             check can overrule it (see Run.review)
+
+A last round that did not end with end_turn gives no answer: the outcome says
+how it ended. A last round that leaves the project broken is undone.
 
 A node gets only what it needs: the task text, the search result, the review
 note, for code the last diff and test output. It never gets the turns of
@@ -35,6 +38,8 @@ from caeagent.projecttools import CODE_TURN_LIMIT, specs_for
 MAX_QUERIES = 3
 MAX_ROUNDS = 2     # review rounds, so also work rounds
 DIFF_CAP = 3000    # characters of the diff a node gets (8K-token context)
+# Ways a work round can end without an answer; each is an outcome kind.
+UNFINISHED = ("turn_limit", "repeated_edit", "max_tokens", "refusal")
 PROMPT_FILE = Path(__file__).parent / "graph_prompt.txt"
 
 
@@ -189,6 +194,7 @@ class Run:
                                          "was broken.)")
                 update["diff"] = diff_of(self.project.root, self.original)
                 update["broken"] = False
+                self.project.last_test = None  # the project changed again
                 state = dict(state, **update)
             self.round_start = snapshot(self.project.root)
         messages = [{"role": "system", "content": self.system_prompt},
@@ -293,6 +299,11 @@ class Run:
                 note = ("The answer names %s, which appears in no tool "
                         "result of this run. Look the class up in the "
                         "documentation before you name it." % missing)
+        else:  # the rule of the loop: no pass without a current passing test
+            failed = self.project.stop_message()
+            if failed:
+                keep = "\n" + note if verdict == "revise" and note else ""
+                verdict, note = "revise", failed + keep
         self.log_node("review", state["round"], started, reply.input_tokens,
                       reply.output_tokens, [], verdict=verdict, note=note)
         return {"verdict": verdict, "note": note}
@@ -305,6 +316,27 @@ class Run:
         known = {m.group() for text in self.seen
                  for m in CLASS_NAME_RE.finditer(text)}
         return None if first.group() in known else first.group()
+
+    def undo_broken_end(self, final):
+        """After the last round: take its changes back when they left the
+        project broken. A round that began with a broken project keeps them.
+        True when the changes were taken back."""
+        if not (self.project and final.get("broken")):
+            return False
+        left = snapshot(self.project.root)
+        if left == self.round_start:
+            return False
+        restore(self.project.root, self.round_start)
+        # Run by the program, so not counted as a test run of the model.
+        status, _ = projecttest.run_named_test(
+            self.project.test_ref, self.project.tests_dir,
+            self.project.test_timeout, self.project.data_dir,
+            self.project.sandbox)
+        if status == projecttest.BROKEN:
+            restore(self.project.root, left)
+            return False
+        self.project.last_test = None
+        return True
 
 
 def again(state):
@@ -341,9 +373,17 @@ def run(provider, system_prompt, question, corpus, model, thinking, log_file,
     try:
         final = build(runner).invoke({"task": question})
         outcome, text, message = "answer", final["answer"], None
-        if final["end_reason"] in ("max_tokens", "refusal"):
-            outcome, text = final["end_reason"], ""
-            message = "the last work round ended with " + outcome
+        end = final["end_reason"]
+        if end in UNFINISHED:
+            outcome, text = end, ""
+            message = "the last work round ended with " + end
+        elif end != "end_turn":
+            outcome, text = "error", ""
+            message = "unexpected stop reason: " + end
+        if runner.undo_broken_end(final):
+            undone = ("the last round broke the project; its changes were "
+                      "undone")
+            message = message + "; " + undone if message else undone
     except RunError as exc:
         outcome, text, message = "error", "", str(exc)
     except projecttest.SandboxError:

@@ -48,7 +48,9 @@ refused unless --resume, which skips cells whose log has an outcome line.
 
 `--agent graph` runs `caeagent graph` instead of `caeagent ask`; the
 log then holds one node line per graph node instead of turn lines, and the
-header carries "agent": "graph". Outcomes and scoring are the same.
+header carries "agent": "graph". The outcome kinds are those of the loop plus
+repeated_edit (the third identical edit of a round); a code task that ends so
+is scored by the runner's own test, like one that ends at the turn limit.
 
 This file also holds the scoring and outcome rules that eval/report_runs.py
 counts with, so the report recounts from the raw logs.
@@ -107,7 +109,7 @@ CAP_EPSILON = 1e-9  # float noise in the sum of many small costs
 # time limits and does not occur on search tasks.
 OUTCOMES = ("answer", "pass", "fail", "max_tokens", "context_full",
             "timeout", "too_slow", "broken", "error", "refusal",
-            "turn_limit")
+            "turn_limit", "repeated_edit")
 # A digit may follow "vtk" when a capital comes next (vtk3DLinearGridPlaneCutter);
 # lowercase words such as vtkmodules or vtk9 are not class names.
 # The pattern is defined once, in caeagent/docsearch.py.
@@ -506,7 +508,7 @@ def run_one(args, task, tool, thinking, repeat, header_base, final):
             # The runner scores the project, not the model's claim.
             loop_outcome = outcome["outcome"]
             outcome["loop_outcome"] = loop_outcome
-            if loop_outcome in ("answer", "turn_limit"):
+            if loop_outcome in ("answer", "turn_limit", "repeated_edit"):
                 scored, facts = score_code_run(
                     task, kind, root, project, tests, args.data_dir,
                     args.test_timeout, box)

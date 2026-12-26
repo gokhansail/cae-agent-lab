@@ -187,6 +187,40 @@ def sign_tests(runs):
     return out
 
 
+def task_sign_tests(runs):
+    """The same tool pairs, one sign test point per task: the right answers
+    of each tool over the repeats both tools have."""
+    by = {}
+    for r in runs:
+        by[(r["thinking"], r["tool"], r["task"], r["repeat"])] = r["correct"]
+    tools = sorted({r["tool"] for r in runs},
+                   key=lambda t: (TOOL_ORDER.index(t)
+                                  if t in TOOL_ORDER else 99, t))
+    out = []
+    for thinking in ("on", "off"):
+        for i, a in enumerate(tools):
+            for b in tools[i + 1:]:
+                counts = {}
+                for (th, tool, task, rep), ok_a in by.items():
+                    if th != thinking or tool != a:
+                        continue
+                    ok_b = by.get((thinking, b, task, rep))
+                    if ok_b is None:
+                        continue
+                    right = counts.setdefault(task, [0, 0])
+                    right[0] += ok_a
+                    right[1] += ok_b
+                if not counts:
+                    continue
+                wa = sum(x > y for x, y in counts.values())
+                wb = sum(y > x for x, y in counts.values())
+                out.append({"thinking": thinking, "a": a, "b": b,
+                            "tasks": len(counts), "wins_a": wa, "wins_b": wb,
+                            "ties": len(counts) - wa - wb,
+                            "p": sign_p(wa, wb)})
+    return out
+
+
 def build(run_dir, tasks_file):
     with open(tasks_file, "rb") as f:
         tasks = tomllib.load(f)["task"]
@@ -237,6 +271,7 @@ def build(run_dir, tasks_file):
                            else None),
         "per_task": per_task,
         "sign_tests": sign_tests(runs),
+        "task_sign_tests": task_sign_tests(runs),
         "unfinished": unfinished, "unscored": unscored}
 
 
@@ -347,6 +382,15 @@ def render(rep):
             s["thinking"], s["a"], s["b"], s["pairs"], s["wins_a"],
             s["wins_b"], s["p"],
             ("yes, %s better" % s["better"]) if s["shown"] else "not shown"))
+    out += ["", "## Paired sign test by task", "",
+            "| thinking | A | B | tasks | A better | B better | ties | p |",
+            "|---|---|---|---|---|---|---|---|"]
+    for s in rep["task_sign_tests"]:
+        out.append("| %s | %s | %s | %d | %d | %d | %d | %.4f |" % (
+            s["thinking"], s["a"], s["b"], s["tasks"], s["wins_a"],
+            s["wins_b"], s["ties"], s["p"]))
+    out += ["", "Repeats of one task are not independent, so this test counts "
+            "each task once; it was added after the runs."]
     out += ["", "## Per task", ""] + head
     for tid, cells in rep["per_task"].items():
         for key, c in cells.items():

@@ -30,14 +30,23 @@ RAN_PATTERN = re.compile(r"^Ran (\d+) tests? in ", re.MULTILINE)
 TOO_SLOW_MARKER = "too slow:"
 
 
-SECRET_SUFFIXES = ("_API_KEY", "_TOKEN", "_SECRET", "_PASSWORD")
+# A variable is a secret when one "_" part of its name is one of these words.
+SECRET_WORDS = frozenset((
+    "KEY", "APIKEY", "TOKEN", "SECRET", "SECRETS", "PASSWORD", "PASSWD",
+    "PWD", "CREDENTIAL", "CREDENTIALS"))
+
+
+def is_secret_name(name):
+    upper = name.upper()
+    # PWD and OLDPWD alone are the shell's working folders.
+    return (upper not in ("PWD", "OLDPWD")
+            and not SECRET_WORDS.isdisjoint(upper.split("_")))
 
 
 def run_env(data_dir):
     """The environment of a process that runs model-written code: the
     current one without keys, tokens, secrets and passwords."""
-    env = {k: v for k, v in os.environ.items()
-           if not k.upper().endswith(SECRET_SUFFIXES)}
+    env = {k: v for k, v in os.environ.items() if not is_secret_name(k)}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     if data_dir is not None:
         env["BRACKET_DATA_DIR"] = str(Path(data_dir).resolve())
