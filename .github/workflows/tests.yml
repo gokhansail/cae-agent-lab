@@ -1,0 +1,104 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push on the same branch replaces the running one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: tests (shard ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # The number of entries is the number of shards; add or remove freely.
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.6"
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install the libraries VTK loads
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgl1 libegl1 libx11-6 libxext6 libxrender1
+
+      - name: Install the Python packages
+        run: |
+          uv sync --locked
+          uv run --no-sync python -c "import vtk"
+
+      - name: Run the test files of this shard
+        shell: bash
+        env:
+          SHARD: ${{ strategy.job-index }}
+          SHARDS: ${{ strategy.job-total }}
+          # Not run here: it needs the real mesh, and the data host refuses
+          # downloads from CI runners (HTTP 403).
+          EXCLUDED: test_task_fixes.py
+        run: |
+          echo "::notice::$EXCLUDED is not run in CI: it needs the real mesh, which the data host does not serve to CI runners."
+          # The list comes from the files on disk, so every other
+          # tests/test_*.py lands in exactly one shard. The weights (rough seconds) only
+          # balance the shards; a file without one still runs.
+          files=$(uv run --no-sync python - "$SHARD" "$SHARDS" "$EXCLUDED" <<'EOF'
+          import pathlib
+          import sys
+
+          shard, shards = int(sys.argv[1]), int(sys.argv[2])
+          weights = {
+              "test_graph.py": 400,
+              "test_sandbox.py": 200,
+              "test_code_tasks.py": 150,
+              "test_graph_accounting.py": 110,
+              "test_oracle_and_cloud.py": 110,
+              "test_run_agent.py": 110,
+          }
+          names = sorted(p.name for p in pathlib.Path("tests").glob("test_*.py"))
+          excluded = sys.argv[3]
+          if excluded not in names:
+              sys.exit("::error::excluded file %s is not in tests/" % excluded)
+          names.remove(excluded)
+          loads = [0] * shards
+          mine = []
+          for name in sorted(names, key=lambda n: -weights.get(n, 30)):
+              target = loads.index(min(loads))
+              loads[target] += weights.get(name, 30)
+              if target == shard:
+                  mine.append(name)
+          print(" ".join(mine))
+          EOF
+          )
+          echo "files: $files"
+          status=0
+          log="$RUNNER_TEMP/unittest.log"
+          for file in $files; do
+            echo "::group::$file"
+            if ! uv run --no-sync python -m unittest discover -s tests -p "$file" 2>&1 | tee "$log"; then
+              status=1
+              echo "::error::$file failed"
+            fi
+            if grep -qE '^(OK|FAILED) \(.*skipped=' "$log"; then
+              status=1
+              echo "::error::$file has skipped tests"
+            fi
+            echo "::endgroup::"
+          done
+          exit $status

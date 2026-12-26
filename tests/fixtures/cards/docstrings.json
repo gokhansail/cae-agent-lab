@@ -1,0 +1,6 @@
+{
+  "vtkWidget": "vtkWidget - makes a small test widget\n\nSuperclass: vtkBaseThing\n\nvtkWidget stores one value. ZEBRA_DESCRIPTION_MARKER shows that the\ndescription reaches the card. The value must be positive.\n\n@warning\nDo not call SetValue from two threads.\n\n@sa\nvtkOther\n\n",
+  "vtkBare": "vtkBare - a class that has no detailed description\n\nSuperclass: vtkObject\n\n",
+  "vtkOdd": "vtkOdd - an odd class\n\nSuperclass: vtkObject\n\nThis text talks about sparrows, meadows and rivers, which the page does not.\n\n",
+  "vtkDefOnly": "vtkSomethingElse - the wrapper attached the comment of another class here\n\nSuperclass: vtkObject\n\nThis text belongs to a different class.\n\n"
+}

@@ -1,0 +1,4 @@
+* text=auto
+*.py text eol=lf
+# System prompts are hashed into run logs; keep their bytes the same everywhere.
+eval/prompts/*.txt text eol=lf

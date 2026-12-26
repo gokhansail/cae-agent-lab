@@ -1,0 +1,29 @@
+[[task]]
+id = "s-rank1"
+type = "search"
+prompt = "alpha"
+expected_classes = ["vtkAlpha"]
+
+[[task]]
+id = "s-rank2"
+type = "search"
+prompt = "shared"
+expected_classes = ["vtkFew"]
+
+[[task]]
+id = "s-example"
+type = "search"
+prompt = "gizmo"
+expected_classes = ["vtkGizmo"]
+
+[[task]]
+id = "c-miss"
+type = "code"
+prompt = "delta"
+expected_classes = ["vtkNowhere"]
+
+[[task]]
+id = "c-alt"
+type = "code"
+prompt = "epsilon"
+expected_classes = ["vtkNowhere", "vtkEpsilon"]

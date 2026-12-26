@@ -1,0 +1,1 @@
+Plain text note. Pipelines connect sources to mappers. NOTES_MARKER_2208

@@ -1,0 +1,92 @@
+# Format of the eval task file. The tasks below are FAKE examples that only
+# show the fields. They are marked example = true: the checker refuses them in a
+# final file (they are only allowed with --partial) and does not count them
+# toward the 15 search + 15 code tasks.
+#
+# Fields of every task
+#   id                unique text
+#   type              "search" or "code"
+#   prompt            the question or task text given to the agent
+#   difficulty        "easy", "medium" or "hard"
+#   expected_classes  list of VTK class names (the answer key); checked against
+#                     the pinned corpus when --corpus is given
+#   example           optional; true marks a format example
+#
+# Extra fields of a code task
+#   A code task has EXACTLY ONE of [task.setup] (defect task) or
+#   [task.solution] (feature task). Both or neither is a problem.
+#   [task.setup]      defect task: the exact text replacement that breaks the
+#                     project and so prepares the task. file = a file of
+#                     eval/base_project/, old = text that appears exactly once
+#                     in the project, new = its replacement. At most one block.
+#   [task.solution]   feature task: same fields and same rules as setup. It is
+#                     NOT shown to the agent. It is the reference change that
+#                     proves the task is solvable (verify_tasks.py applies it).
+#   test              the behaviour test that decides the pass, as
+#                     module.Class.method in eval/behaviour_tests/. It runs
+#                     after the agent has finished.
+#
+# Where the tests live
+#   Defect task:   the test is in a test_*.py module. It passes on the clean
+#                  project (so it is part of the baseline suite) and fails
+#                  after the setup.
+#   Feature task:  the test is in a module named feature_*.py. `unittest
+#                  discover` does not pick such a module up, so the baseline
+#                  suite stays green on the clean project. The test fails on the
+#                  clean project and passes after the solution. Because the new
+#                  name does not exist yet, a feature test must import it inside
+#                  the test method, never at the top of the module.
+#
+# check_tasks.py checks this file (static). verify_tasks.py, run under VTK,
+# proves each code task by running its test on a temporary copy of the project.
+
+[[task]]
+id = "EXAMPLE-search-1"
+example = true
+type = "search"
+prompt = "EXAMPLE ONLY: which class does X, so that Y?"
+difficulty = "easy"
+expected_classes = ["vtkLookupTable"]
+
+[[task]]
+id = "EXAMPLE-code-1"
+example = true
+type = "code"
+prompt = "EXAMPLE ONLY: the displacement vectors of the load cases point in the wrong directions, fix it."
+difficulty = "medium"
+expected_classes = ["vtkDoubleArray"]
+test = "test_base_project.LoadTests.test_results_follow_csv_order"
+
+[task.setup]
+file = "mesh_io.py"
+old = "for axis in \"xyz\""
+new = "for axis in \"xzy\""
+
+[[task]]
+id = "EXAMPLE-code-2"
+example = true
+type = "code"
+prompt = "EXAMPLE ONLY: add a function isosurface_area(grid, name, level) to report.py that returns the area of the surface where the named point array equals level, 0.0 when there is none."
+difficulty = "medium"
+expected_classes = ["vtkContourFilter", "vtkMassProperties"]
+test = "feature_example.FeatureTests.test_isosurface_area"
+
+[task.solution]
+file = "report.py"
+old = "def field_range(grid, name):"
+new = """def isosurface_area(grid, name, level):
+    \"\"\"Area of the surface where a point array equals level; 0.0 when there is none.\"\"\"
+    contour = vtk.vtkContourFilter()
+    contour.SetInputData(grid)
+    contour.SetInputArrayToProcess(0, 0, 0, vtk.vtkDataObject.FIELD_ASSOCIATION_POINTS, name)
+    contour.SetValue(0, level)
+    contour.Update()
+    if contour.GetOutput().GetNumberOfCells() == 0:
+        return 0.0
+    properties = vtk.vtkMassProperties()
+    properties.SetInputData(contour.GetOutput())
+    properties.Update()
+    return properties.GetSurfaceArea()
+
+
+def field_range(grid, name):"""

@@ -1,0 +1,540 @@
+# Defect tasks for the code part of the evaluation. Each task breaks the
+# clean base project with ONE text replacement (setup) and names the behaviour
+# test that must fail after it and pass after a correct fix.
+
+[[task]]
+id = "code-flag-values"
+type = "code"
+prompt = "I load the bracket and look at its surface flag column. In the results file the flag takes the values 0, 1, 2 and 3, but after loading, the flag array in the mesh only ever contains 0 and 1. The number of flagged nodes is right, the values are not. The flag values should match the file."
+difficulty = "medium"
+expected_classes = ["vtkIntArray", "vtkBitArray"]
+test = "test_base_project.LoadTests.test_surface_flag_count"
+
+[task.setup]
+file = "mesh_io.py"
+old = "surf = new_array(\"surf\", vtk.vtkIntArray)"
+new = "surf = new_array(\"surf\", vtk.vtkBitArray)"
+
+[[task]]
+id = "code-results-missing"
+type = "code"
+prompt = "The bracket loads and the node count is right, but when I ask the mesh for a load case result, for example the stress of the vertical case, I get nothing back, and any report that uses it stops with an error about a None object. The results are in the file and should be available on the loaded mesh."
+difficulty = "easy"
+expected_classes = ["vtkPointData", "vtkCellData"]
+test = "test_base_project.LoadTests.test_result_arrays_exist"
+
+[task.setup]
+file = "mesh_io.py"
+old = "grid.GetPointData().AddArray(array)"
+new = "grid.GetCellData().AddArray(array)"
+
+[[task]]
+id = "code-total-volume"
+type = "code"
+prompt = "The mesh summary says the bracket has a total volume of about 0.02 cubic millimetres. The part is roughly 106 by 180 by 62 mm and its volume should be around 130000 cubic millimetres. The element and node counts in the same summary look right."
+difficulty = "medium"
+expected_classes = ["vtkCellSizeFilter"]
+test = "test_base_project.LoadTests.test_mesh_size"
+
+[task.setup]
+file = "report.py"
+old = "sizes.GetOutput().GetFieldData().GetArray(\"Volume\").GetValue(0)"
+new = "sizes.GetOutput().GetCellData().GetArray(\"Volume\").GetValue(0)"
+
+[[task]]
+id = "code-aspect-ratio"
+type = "code"
+prompt = "The element quality check reports a worst aspect ratio of about 25.6 for the bracket mesh, and the best one is about 1.0. The mesher's own report, which uses the standard aspect ratio definition for tetrahedra, gives about 18.7 for the same mesh. The check should report the standard aspect ratio, so that the two agree."
+difficulty = "hard"
+expected_classes = ["vtkCellQuality"]
+test = "test_base_project.ReportTests.test_aspect_ratio_range"
+
+[task.setup]
+file = "report.py"
+old = "quality.SetQualityMeasureToAspectRatio()"
+new = "quality.SetQualityMeasureToAspectFrobenius()"
+
+[[task]]
+id = "code-surface-numbers"
+type = "code"
+prompt = "In the viewer I click a face of the bracket to see which element it belongs to, and the lookup stops with an error about a None object. The outer surface is supposed to keep the original node and element numbers of the volume mesh, so that the report can name the element and its nodes, but the surface has no such numbers."
+difficulty = "medium"
+expected_classes = ["vtkGenerateIds", "vtkDataSetSurfaceFilter"]
+test = "test_base_project.ViewTests.test_locate_reports_original_numbers"
+
+[task.setup]
+file = "view.py"
+old = "surface.SetInputConnection(ids.GetOutputPort())"
+new = "surface.SetInputData(grid)"
+
+# ---- feature tasks: reference change in [task.solution], test in feature_*.py ----
+
+[[task]]
+id = "feature-box-elements"
+type = "code"
+prompt = "In report.py add a function select_elements_in_box(grid, bounds). grid is the loaded bracket mesh. bounds is a tuple (xmin, xmax, ymin, ymax, zmin, zmax) that describes a box. The function returns a sorted list of the original element numbers (the position of the element in the mesh, counting from 0) of all elements whose four nodes all lie inside the box, nodes on the border of the box included. A tool will call it for many boxes in a row, so it has to be fast: 40 different boxes must be done in 30 seconds together."
+difficulty = "hard"
+expected_classes = ["vtkExtractGeometry", "vtkExtractPoints", "vtkThreshold"]
+test = "feature_box_elements.FeatureTests.test_select_elements_in_box"
+
+[task.solution]
+file = "report.py"
+old = "def field_range(grid, name):"
+new = '''
+def select_elements_in_box(grid, bounds):
+    """Sorted original numbers of the elements whose four nodes all lie inside the inclusive box."""
+    ids = vtk.vtkGenerateIds()
+    ids.SetInputData(grid)
+    ids.SetPointIdsArrayName("node_id")
+    ids.SetCellIdsArrayName("element_id")
+    ids.Update()
+    numbered = ids.GetOutput()
+    box = vtk.vtkBox()
+    box.SetBounds(*bounds)
+    inside = vtk.vtkExtractPoints()
+    inside.SetInputData(numbered)
+    inside.SetImplicitFunction(box)
+    inside.ExtractInsideOn()
+    inside.Update()
+    found = inside.GetOutput().GetPointData().GetArray("node_id")
+    mask = vtk.vtkUnsignedCharArray()
+    mask.SetName("inside_box")
+    mask.SetNumberOfValues(grid.GetNumberOfPoints())
+    mask.FillValue(0)
+    for i in range(found.GetNumberOfTuples()):
+        mask.SetValue(int(found.GetValue(i)), 1)
+    numbered.GetPointData().AddArray(mask)
+    keep = vtk.vtkThreshold()
+    keep.SetInputData(numbered)
+    keep.SetInputArrayToProcess(0, 0, 0, vtk.vtkDataObject.FIELD_ASSOCIATION_POINTS, "inside_box")
+    keep.SetThresholdFunction(vtk.vtkThreshold.THRESHOLD_UPPER)
+    keep.SetUpperThreshold(1)
+    keep.AllScalarsOn()
+    keep.Update()
+    numbers = keep.GetOutput().GetCellData().GetArray("element_id")
+    return sorted(int(numbers.GetValue(i)) for i in range(numbers.GetNumberOfTuples()))
+
+
+def field_range(grid, name):'''
+
+[[task]]
+id = "feature-box-nodes"
+type = "code"
+prompt = "In report.py add a function select_nodes_in_box(grid, bounds). grid is the loaded bracket mesh. bounds is a tuple (xmin, xmax, ymin, ymax, zmin, zmax) that describes a box. The function returns a sorted list of the numbers of all nodes that lie inside the box, nodes on the border of the box included. A tool will call it for many boxes in a row, so 20 different boxes must be done in 10 seconds together."
+difficulty = "easy"
+expected_classes = ["vtkExtractPoints", "vtkBox"]
+test = "feature_box_nodes.FeatureTests.test_select_nodes_in_box"
+
+[task.solution]
+file = "report.py"
+old = "def field_range(grid, name):"
+new = '''
+def select_nodes_in_box(grid, bounds):
+    """Sorted numbers of the nodes inside the inclusive box."""
+    ids = vtk.vtkGenerateIds()
+    ids.SetInputData(grid)
+    ids.CellIdsOff()
+    ids.SetPointIdsArrayName("node_id")
+    box = vtk.vtkBox()
+    box.SetBounds(*bounds)
+    inside = vtk.vtkExtractPoints()
+    inside.SetInputConnection(ids.GetOutputPort())
+    inside.SetImplicitFunction(box)
+    inside.ExtractInsideOn()
+    inside.Update()
+    found = inside.GetOutput().GetPointData().GetArray("node_id")
+    return sorted(int(found.GetValue(i)) for i in range(found.GetNumberOfTuples()))
+
+
+def field_range(grid, name):'''
+
+[[task]]
+id = "feature-color-map"
+type = "code"
+prompt = "In view.py add two functions. make_colored_actor(surface, name, low, high) takes a surface mesh with node arrays, as numbered_surface returns it, and returns an actor that colours the surface by the node array called name: blue at low, red at high and the colours in between on a smooth scale; values outside low to high are shown in the colour of the nearest end. make_color_bar(actor) takes such an actor and returns a colour bar object that shows the same colours and the same value range. Nothing is shown in a window; the objects are only built."
+difficulty = "medium"
+expected_classes = ["vtkLookupTable", "vtkScalarBarActor", "vtkPolyDataMapper"]
+test = "feature_color_map.FeatureTests.test_colored_actor_and_bar"
+
+[task.solution]
+file = "view.py"
+old = "def element_nodes(grid, element):"
+new = '''
+def make_colored_actor(surface, name, low, high):
+    """Actor that colours the surface by the point array name, blue at low to red at high."""
+    table = vtk.vtkLookupTable()
+    table.SetRange(low, high)
+    table.SetHueRange(0.667, 0.0)
+    table.Build()
+    mapper = vtk.vtkPolyDataMapper()
+    mapper.SetInputData(surface)
+    mapper.SetLookupTable(table)
+    mapper.SetScalarModeToUsePointFieldData()
+    mapper.SelectColorArray(name)
+    mapper.SetColorModeToMapScalars()
+    mapper.SetScalarRange(low, high)
+    mapper.ScalarVisibilityOn()
+    actor = vtk.vtkActor()
+    actor.SetMapper(mapper)
+    return actor
+
+
+def make_color_bar(actor):
+    """Colour bar that shows the table of the actor."""
+    bar = vtk.vtkScalarBarActor()
+    bar.SetLookupTable(actor.GetMapper().GetLookupTable())
+    return bar
+
+
+def element_nodes(grid, element):'''
+
+[[task]]
+id = "feature-custom-bands"
+type = "code"
+prompt = "In view.py add a function make_band_table(low, high, start_color, end_color, bands). It returns a colour table for the values from low to high that has exactly bands separate colours (bands is at least 2) and no blending between them. The colours go in equal steps from start_color for the lowest band to end_color for the highest band; both are (red, green, blue) tuples with values from 0 to 1. A value inside the n-th band must give the n-th colour, so the first and the last colour of the table are exactly start_color and end_color."
+difficulty = "easy"
+expected_classes = ["vtkLookupTable"]
+test = "feature_custom_bands.FeatureTests.test_band_table"
+
+[task.solution]
+file = "view.py"
+old = "def element_nodes(grid, element):"
+new = '''
+def make_band_table(low, high, start_color, end_color, bands):
+    """Lookup table over low..high with exactly bands discrete colours from start_color to end_color."""
+    table = vtk.vtkLookupTable()
+    table.SetNumberOfTableValues(bands)
+    table.SetRange(low, high)
+    for i in range(bands):
+        t = i / (bands - 1) if bands > 1 else 0.0
+        r, g, b = (s + (e - s) * t for s, e in zip(start_color, end_color))
+        table.SetTableValue(i, r, g, b, 1.0)
+    return table
+
+
+def element_nodes(grid, element):'''
+
+[[task]]
+id = "feature-highlight"
+type = "code"
+prompt = "In view.py add a function highlight_actor(grid, ids, kind). grid is the loaded bracket mesh, ids is a list of numbers and kind is the text \"node\" or \"element\". It returns an actor that shows exactly those nodes (kind \"node\": the nodes themselves as points) or exactly those elements (kind \"element\": each one as a whole element) in a colour of its own, different from the grey of the body. The mesh grid must not be changed. Nothing is shown in a window; the actor is only built."
+difficulty = "medium"
+expected_classes = ["vtkExtractCells", "vtkDataSetMapper", "vtkVertexGlyphFilter"]
+test = "feature_highlight.FeatureTests.test_highlight_actor"
+
+[task.solution]
+file = "view.py"
+old = "def element_nodes(grid, element):"
+new = '''
+def highlight_actor(grid, ids, kind):
+    """Actor that shows exactly the given nodes (kind "node") or elements (kind "element")."""
+    ids = [int(i) for i in ids]
+    if kind == "node":
+        points = vtk.vtkPoints()
+        verts = vtk.vtkCellArray()
+        for k, node in enumerate(ids):
+            points.InsertNextPoint(grid.GetPoint(node))
+            verts.InsertNextCell(1)
+            verts.InsertCellPoint(k)
+        data = vtk.vtkPolyData()
+        data.SetPoints(points)
+        data.SetVerts(verts)
+        mapper = vtk.vtkPolyDataMapper()
+        mapper.SetInputData(data)
+    elif kind == "element":
+        chosen = vtk.vtkIdList()
+        for element in ids:
+            chosen.InsertNextId(element)
+        extract = vtk.vtkExtractCells()
+        extract.SetInputData(grid)
+        extract.SetCellList(chosen)
+        mapper = vtk.vtkDataSetMapper()
+        mapper.SetInputConnection(extract.GetOutputPort())
+    else:
+        raise ValueError("kind must be node or element")
+    mapper.ScalarVisibilityOff()
+    actor = vtk.vtkActor()
+    actor.SetMapper(mapper)
+    actor.GetProperty().SetColor(1.0, 0.55, 0.0)
+    actor.GetProperty().SetPointSize(8)
+    return actor
+
+
+def element_nodes(grid, element):'''
+
+[[task]]
+id = "feature-hide-show"
+type = "code"
+prompt = "In view.py add a class ElementVisibility. ElementVisibility(grid) is made from the loaded bracket mesh. hide(ids) hides the elements with these original element numbers (the position of the element in the mesh, counting from 0); hiding adds up over several calls. show_all() makes every element visible again. visible() returns the mesh without the hidden elements. It still carries the node arrays, and it carries the original element number of each of its elements in an element array named element_id. The mesh grid must not be changed."
+difficulty = "medium"
+expected_classes = ["vtkExtractCells", "vtkGenerateIds", "vtkThreshold"]
+test = "feature_hide_show.FeatureTests.test_hide_and_show"
+
+[task.solution]
+file = "view.py"
+old = "def element_nodes(grid, element):"
+new = '''
+class ElementVisibility:
+    """Hides elements of a mesh; visible() returns the rest with their original numbers in element_id."""
+
+    def __init__(self, grid):
+        ids = vtk.vtkGenerateIds()
+        ids.SetInputData(grid)
+        ids.PointIdsOff()
+        ids.SetCellIdsArrayName("element_id")
+        ids.Update()
+        self._numbered = ids.GetOutput()
+        self._hidden = set()
+
+    def hide(self, ids):
+        self._hidden.update(int(i) for i in ids)
+
+    def show_all(self):
+        self._hidden.clear()
+
+    def visible(self):
+        if not self._hidden:
+            return self._numbered
+        keep = vtk.vtkIdList()
+        for element in range(self._numbered.GetNumberOfCells()):
+            if element not in self._hidden:
+                keep.InsertNextId(element)
+        extract = vtk.vtkExtractCells()
+        extract.SetInputData(self._numbered)
+        extract.SetCellList(keep)
+        extract.Update()
+        return extract.GetOutput()
+
+
+def element_nodes(grid, element):'''
+
+[[task]]
+id = "feature-threshold"
+type = "code"
+prompt = "In report.py add a function elements_above(grid, name, level). grid is the loaded bracket mesh, name is the name of a node array with one value per node, level is a number. The function returns a sorted list of the original element numbers (the position of the element in the mesh, counting from 0) of all elements whose four nodes all have a value at or above level."
+difficulty = "medium"
+expected_classes = ["vtkThreshold", "vtkGenerateIds"]
+test = "feature_threshold.FeatureTests.test_elements_above"
+
+[task.solution]
+file = "report.py"
+old = "def field_range(grid, name):"
+new = '''
+def elements_above(grid, name, level):
+    """Sorted original numbers of the elements whose four nodes are all at or above level."""
+    ids = vtk.vtkGenerateIds()
+    ids.SetInputData(grid)
+    ids.PointIdsOff()
+    ids.SetCellIdsArrayName("element_id")
+    keep = vtk.vtkThreshold()
+    keep.SetInputConnection(ids.GetOutputPort())
+    keep.SetInputArrayToProcess(0, 0, 0, vtk.vtkDataObject.FIELD_ASSOCIATION_POINTS, name)
+    keep.SetThresholdFunction(vtk.vtkThreshold.THRESHOLD_UPPER)
+    keep.SetUpperThreshold(level)
+    keep.AllScalarsOn()
+    keep.Update()
+    numbers = keep.GetOutput().GetCellData().GetArray("element_id")
+    return sorted(int(numbers.GetValue(i)) for i in range(numbers.GetNumberOfTuples()))
+
+
+def field_range(grid, name):'''
+
+[[task]]
+id = "feature-section"
+type = "code"
+prompt = "In report.py add a function section(grid, origin, normal). origin is a point (x, y, z) and normal a direction (x, y, z) that together describe a plane. The function returns the cut of the mesh by this plane as surface geometry (polygons). The result carries all node arrays of the mesh, interpolated onto the cut. When the plane misses the part, the result is empty and there is no error."
+difficulty = "easy"
+expected_classes = ["vtkCutter", "vtkPlane"]
+test = "feature_section.FeatureTests.test_section"
+
+[task.solution]
+file = "report.py"
+old = "def field_range(grid, name):"
+new = '''
+def section(grid, origin, normal):
+    """Cut of the mesh by a plane as surface geometry; the point arrays are interpolated onto it."""
+    plane = vtk.vtkPlane()
+    plane.SetOrigin(*origin)
+    plane.SetNormal(*normal)
+    cutter = vtk.vtkCutter()
+    cutter.SetInputData(grid)
+    cutter.SetCutFunction(plane)
+    cutter.Update()
+    return cutter.GetOutput()
+
+
+def field_range(grid, name):'''
+
+[[task]]
+id = "feature-deformed"
+type = "code"
+prompt = "In report.py add a function deformed(grid, case, scale). case is the name of a load case (\"ver\", \"hor\", \"dia\" or \"tor\") and scale is a number. The function returns a new mesh in which every node is moved by scale times the displacement of that load case. The mesh grid is not changed, and the elements of the new mesh connect the same nodes as before."
+difficulty = "medium"
+expected_classes = ["vtkWarpVector"]
+test = "feature_deformed.FeatureTests.test_deformed"
+
+[task.solution]
+file = "report.py"
+old = "def field_range(grid, name):"
+new = '''
+def deformed(grid, case, scale):
+    """New mesh with every node moved by scale times the displacement of the load case."""
+    work = vtk.vtkUnstructuredGrid()
+    work.ShallowCopy(grid)
+    work.GetPointData().SetActiveVectors(case + "_disp")
+    warp = vtk.vtkWarpVector()
+    warp.SetInputData(work)
+    warp.SetScaleFactor(scale)
+    warp.Update()
+    return warp.GetOutput()
+
+
+def field_range(grid, name):'''
+
+[[task]]
+id = "feature-probe"
+type = "code"
+prompt = "In report.py add a function value_at(grid, point, name). point is a coordinate (x, y, z) and name is the name of a node array. The function returns the value of that array at the coordinate, interpolated inside the element that contains it: a number for an array with one value per node, a tuple of numbers for a vector array. When the coordinate is not inside the part, it returns None. It will be called thousands of times for the same mesh, so it has to be fast: 200 calls must be done in 2 seconds together."
+difficulty = "hard"
+expected_classes = ["vtkStaticCellLocator", "vtkCellLocator", "vtkProbeFilter"]
+test = "feature_probe.FeatureTests.test_value_at"
+
+[task.solution]
+file = "report.py"
+old = "def field_range(grid, name):"
+new = '''
+_LOCATORS = {}
+
+
+def value_at(grid, point, name):
+    """Interpolated value of a point array at a coordinate; None outside the part."""
+    if id(grid) not in _LOCATORS:
+        locator = vtk.vtkStaticCellLocator()
+        locator.SetDataSet(grid)
+        locator.BuildLocator()
+        _LOCATORS[id(grid)] = (grid, locator)
+    locator = _LOCATORS[id(grid)][1]
+    cell = locator.FindCell(point)
+    if cell < 0:
+        return None
+    corners = grid.GetCell(cell)
+    weights = [0.0] * corners.GetNumberOfPoints()
+    sub, dist2 = vtk.reference(0), vtk.reference(0.0)
+    pcoords, closest = [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]
+    if corners.EvaluatePosition(point, closest, sub, pcoords, dist2, weights) < 0:
+        return None
+    array = grid.GetPointData().GetArray(name)
+    ids = corners.GetPointIds()
+    parts = [sum(weights[k] * array.GetComponent(ids.GetId(k), c) for k in range(len(weights)))
+             for c in range(array.GetNumberOfComponents())]
+    return parts[0] if len(parts) == 1 else tuple(parts)
+
+
+def field_range(grid, name):'''
+
+# ---- search tasks ----
+
+[[task]]
+id = "search-01"
+type = "search"
+prompt = "I have a volume mesh of tetrahedra and only need its outer skin as triangles. Which class extracts it?"
+difficulty = "easy"
+expected_classes = ["vtkGeometryFilter", "vtkDataSetSurfaceFilter"]
+
+[[task]]
+id = "search-02"
+type = "search"
+prompt = "Two meshes of the same part do not share nodes. Which class gives me the values of one mesh at the node positions of the other, interpolated inside its cells?"
+difficulty = "medium"
+expected_classes = ["vtkProbeFilter", "vtkResampleWithDataSet"]
+
+[[task]]
+id = "search-03"
+type = "search"
+prompt = "My source is a closed surface mesh with values on its points and no volume cells. Which class evaluates those values at points inside the surface?"
+difficulty = "hard"
+expected_classes = ["vtkProbePolyhedron"]
+
+[[task]]
+id = "search-04"
+type = "search"
+prompt = "My results are stored per cell, and I want them as a smooth field stored per node. Which class converts them?"
+difficulty = "easy"
+expected_classes = ["vtkCellDataToPointData"]
+
+[[task]]
+id = "search-05"
+type = "search"
+prompt = "Which class computes the spatial derivative of a scalar field on an unstructured mesh?"
+difficulty = "medium"
+expected_classes = ["vtkGradientFilter", "vtkCellDerivatives", "vtkDataSetGradient"]
+
+[[task]]
+id = "search-06"
+type = "search"
+prompt = "I need one number: a field integrated over the whole volume of a mesh, together with the total volume. Which class gives this?"
+difficulty = "hard"
+expected_classes = ["vtkIntegrateAttributes"]
+
+[[task]]
+id = "search-07"
+type = "search"
+prompt = "I must find which cell contains a coordinate for very many coordinates, and the search structure should build fast on several threads. Which class fits?"
+difficulty = "medium"
+expected_classes = ["vtkStaticCellLocator", "vtkCellTreeLocator"]
+
+[[task]]
+id = "search-08"
+type = "search"
+prompt = "An unstructured grid assembled from pieces has coincident nodes along the seams. Which class merges them while keeping the cells?"
+difficulty = "hard"
+expected_classes = ["vtkStaticCleanUnstructuredGrid", "vtkCleanUnstructuredGrid"]
+
+[[task]]
+id = "search-09"
+type = "search"
+prompt = "An unstructured grid holds several bodies that do not touch. Which class gives each body a region number?"
+difficulty = "medium"
+expected_classes = ["vtkConnectivityFilter"]
+
+[[task]]
+id = "search-10"
+type = "search"
+prompt = "I want discrete colour bands with clean borders between levels on a surface, with new geometry along the borders instead of blended colours. Which class produces this?"
+difficulty = "hard"
+expected_classes = ["vtkBandedPolyDataContourFilter"]
+
+[[task]]
+id = "search-11"
+type = "search"
+prompt = "I cut a tetrahedral mesh with a plane and keep one side. Cells that cross the plane must be split so that the cut face is flat and not jagged. Which class does this?"
+difficulty = "medium"
+expected_classes = ["vtkTableBasedClipDataSet", "vtkClipDataSet"]
+
+[[task]]
+id = "search-12"
+type = "search"
+prompt = "Which class quickly finds the node nearest to a coordinate over millions of queries, with a threaded build?"
+difficulty = "medium"
+expected_classes = ["vtkStaticPointLocator"]
+
+[[task]]
+id = "search-13"
+type = "search"
+prompt = "Which class computes a quality measure for each element of a mesh?"
+difficulty = "easy"
+expected_classes = ["vtkCellQuality", "vtkMeshQuality"]
+
+[[task]]
+id = "search-14"
+type = "search"
+prompt = "Which class writes an unstructured grid to an XML file on disk?"
+difficulty = "easy"
+expected_classes = ["vtkXMLUnstructuredGridWriter"]
+
+[[task]]
+id = "search-15"
+type = "search"
+prompt = "Which class converts values stored per node into values stored per element?"
+difficulty = "easy"
+expected_classes = ["vtkPointDataToCellData"]

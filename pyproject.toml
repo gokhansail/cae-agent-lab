@@ -1,0 +1,26 @@
+[project]
+name = "cae-agent-lab"
+version = "0.0.0"
+description = "A small multi-agent system for VTK documentation and code tasks, with measured quality, cost and latency."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[tool.uv]
+# A script layout, not an installable package: the code is run in place
+# (python -m caeagent), and the tests start it as a subprocess from the repository root.
+package = false
+# A plain `uv run` installs every group below, so no test is skipped for a missing package.
+default-groups = ["cloud", "local", "vector", "eval", "mcp", "graph"]
+
+[dependency-groups]
+cloud = ["anthropic==2.3.0"]
+local = ["ollama==0.6.3"]
+vector = ["chromadb==1.5.9"]
+eval = ["vtk==9.7.1"]
+mcp = [
+    "mcp==2.4.0",
+]
+graph = [
+    "langgraph==1.3.5",
+]
