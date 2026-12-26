@@ -433,8 +433,9 @@ class OutcomeTests(Env):
         self.assertEqual(self.outcomes(), {"error": 1})
 
     def test_timeout(self):
+        # No process can start within a microsecond, however fast the machine.
         lines = self.one([turn("end_turn", text="vtkSphereSource")],
-                         timeout="0.05")
+                         timeout="0.000001")
         self.assertEqual(lines[-1]["outcome"], "timeout")
         self.assertEqual(self.outcomes(), {"timeout": 1})
 
