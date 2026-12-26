@@ -15,8 +15,8 @@ Correct answers or passing runs **out of 45 per cell** (15 tasks x 3 repeats), V
 | Vector search | 2026-11-11 | 23 (20) | 20 (17) | – |
 | No search | 2026-11-14 | – | – | 42 |
 | Keyword search | 2026-11-14 | – | – | 42 |
-| Vector search | 2026-11-14 | 24 (21) | 19 (16) | 41 |
-| Correct page given | 2026-11-14 | 45 | 45 | 45 |
+| Vector search | local 2026-11-13, cloud 2026-11-14 | 24 (21) | 19 (16) | 41 |
+| Correct page given | local 2026-11-13, cloud 2026-11-14 | 45 | 45 | 45 |
 
 **Code tasks** (5 defects to fix, 10 features to add; the behaviour tests must pass), 2026-11-28:
 
@@ -33,7 +33,7 @@ The cloud model ran with thinking on only.
 
 ### What the numbers show
 
-A comparison counts as shown only if it passes a threshold set before the run: on the same task and repeat, the better condition wins at least 5 more pairs than it loses, and a two-sided sign test gives p < 0.05.
+A comparison counts as shown only if it passes the threshold in the measurement plan: on the same task and repeat, the better condition wins at least 5 more pairs than it loses, and a two-sided sign test gives p < 0.05.
 
 - **Passes:** keyword search beats no search for the local model with thinking off (either key). The correct page beats vector search for the local model at both thinking settings (either key).
 - **Passes only with the widened key:** vector search beats no search for the local model, at both thinking settings. With the original key it is not shown.
@@ -42,6 +42,8 @@ A comparison counts as shown only if it passes a threshold set before the run: o
 - The local model knows which class to name far more often when it has the right page. Finding that page is the main loss on search questions.
 - Code features are the hard part for the local model: it passes at most 8 of 30 feature runs in any condition.
 - The cloud model is the ceiling here: it passes nearly every task without any tool. Cloud cost was 0.1234 USD for the search runs and 0.2585 USD for the code runs.
+
+Per-task tables and all paired tests: [`docs/results/`](docs/results/README.md).
 
 ## Architecture
 
@@ -101,7 +103,8 @@ Add `--provider cloud` for the cloud model. For a code task, pass `--project`, `
 
 ## Evaluation method and limits
 
-- Each measured run had its question, conditions and threshold written down before it started. Scoring is automatic, with 3 repeats per cell.
+- Each measured run has a written plan with its question, conditions and threshold ([`docs/PREREGISTRATION.md`](docs/PREREGISTRATION.md)). The plans of the 2026-11-13, 2026-11-14 and 2026-11-28 runs were committed before the runs. The plan of the 2026-11-11 run was committed shortly after it ended, so the version history does not prove that it came first. That history is in the private repository where the project was developed.
+- Scoring is automatic, with 3 repeats per cell.
 - 15 search questions and 15 code tasks, one local model, one cloud model, one documentation corpus. The task texts were written by AI agents from the author's ideas, and the author approved the set.
 - Both models know VTK from training.
 - On code tasks the agent may run the scored test itself, so pass counts are higher than with a hidden test. Some tasks can be solved by reading the project alone.
@@ -119,6 +122,7 @@ The code was written by AI coding agents (Claude Code) under the author's direct
 |---|---|
 | `caeagent/` | Loop, graph, model providers, tools, search backends, MCP server, test runner |
 | `eval/` | Task set, data fetch, run and report scripts, base project and behaviour tests |
+| `docs/` | Measurement plans and per-task result tables |
 | `tests/` | Test suite |
 | `docker_tests/` | Sandbox tests that need a real Docker engine, not part of the test suite |
 | `.github/workflows/` | CI workflow: the test suite except `tests/test_task_fixes.py`, which needs the downloaded test mesh |

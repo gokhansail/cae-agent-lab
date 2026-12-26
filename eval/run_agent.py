@@ -5,8 +5,8 @@ Cells: task x tool (none, keyword, vector, ...) x thinking (on, off) x repeat.
 The seed of a run is its repeat number.
 
 A run is refused unless the pre-registration file holds an approved entry with
-the id given by --prereg. You supply that file with --prereg-file PATH; the
-default path, docs/PREREGISTRATION.md, is not part of this repository. An entry
+the id given by --prereg. The default file is docs/PREREGISTRATION.md;
+--prereg-file PATH names another one. An entry
 starts at a level-2 heading that begins with the id (the id not followed by a
 letter, digit, _ or -), runs to the next level-2 heading and holds a status
 line with an approval date, exactly in this form:
