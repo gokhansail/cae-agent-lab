@@ -4,6 +4,8 @@ A small agent system that answers questions about VTK (the Visualization Toolkit
 
 **Short answer.** The local model names the right VTK class in 45 of 45 runs when it is given the right documentation page, but in only about half of them when it has to search for that page. With 15 tasks, the gain from search itself is not shown. The cloud model passes nearly every task without search.
 
+**Who did what.** AI coding agents wrote the code under the author's direction. The author chose the question, approved the tasks and decided how they are evaluated. The project was developed in a private repository, so the history here is short.
+
 ## Results
 
 Correct answers or passing runs **out of 45 per cell** (15 tasks x 3 repeats), VTK 9.7.1. Local model: `qwen3:8b` on Ollama. Cloud model: `claude-haiku-5-5` on the Anthropic API.
@@ -51,6 +53,7 @@ Two tests are reported. The **planned test** compares runs in pairs (same task, 
 The counts in the last column use the widened key; with the original key none of these conclusions changes.
 
 - **Holds in both tests:** the correct page beats vector search. Finding the page is the main loss on search questions, not reading it.
+- **When the search found the class, the answer was right.** In the 90 local vector-search runs of 2026-11-13, an expected class appeared in the search results of 39 runs, and all 39 answers were correct. In the other 51 runs, 4 answers were correct. For 8 of the 15 questions the expected class never appeared. The cloud model reached it in 40 of 45 runs with the same search tool, but it searched about twice per run instead of once and already knows many VTK class names. This breakdown was made from the raw logs after the runs, with the widened key. It does not prove the cause: the questions where search succeeds may also be the easier ones.
 - **Not shown:** that search helps the local model on search questions. More tasks got better than worse, but 15 tasks are too few to tell. Vector search was not shown to beat keyword search either.
 - **Code tasks:** vector search was not shown to help the local model in either test. Features are the hard part: at most 8 of 30 feature runs pass in any condition.
 - **A passing test was not always enough:** in 10 of the 180 local code runs the test of the task passed but an existing test of the project failed, so the run counts as failed. All 10 were feature tasks with thinking on. The model is not shown the existing tests.
@@ -69,26 +72,9 @@ The question says "node" and "element"; VTK says "point" and "cell".
 
 Per-task tables and all paired tests: [`docs/results/`](docs/results/README.md).
 
-### Exploratory: the graph against the loop
+### The graph against the loop
 
-On 2026-12-27 the LangGraph graph was compared with the hand-written loop, both with vector search and the local model. This run is exploratory: it had no approved plan, so it is weaker evidence than the tables above.
-
-| Correct answers or passing runs | Loop | Graph | By task: graph better / worse, p |
-|---|---|---|---|
-| Search questions, thinking on | 20 of 45 | 18 of 45 | 2 / 5, p = 0.453 |
-| Search questions, thinking off | 17 of 45 | 15 of 45 | 3 / 3, p = 1.000 |
-| Code tasks, thinking on (1 repeat) | 5 of 15 | 2 of 15 | 0 / 3, p = 0.250 |
-| Code tasks, thinking off (2 repeats) | 8 of 30 | 4 of 30 | 0 / 2, p = 0.500 |
-
-The loop had more correct or passing runs in every row, but none of the differences is significant, so the graph was not shown to be better or worse. It used about twice as many tokens on search questions and on code tasks with thinking on, and about 10% more on code tasks with thinking off.
-
-Limits of this run:
-
-- The code part stopped at a fixed time, after 119 of 180 planned runs. Only complete repeats are in the table.
-- The computer was busy with other programs, so the time limits of a whole run and of a single test were tripled. No run took longer than the original run limit. The 30-second limit of the documentation server was not changed.
-- 7 graph runs (4 search, 3 code) ended with an error and count as failed: the documentation server did not answer in time. The loop did not use that server, so this counts against the graph only.
-- The search code changed after the runs above (the vector search is now exact), so these numbers must not be compared with the earlier tables.
-- The scripts that started and analysed these runs are not in the repository, and no per-task table is published for this run, so the numbers cannot be reproduced from the repository alone.
+An exploratory run on 2026-12-27 did not show the LangGraph graph to be better than the hand-written loop. The loop had more correct runs in every comparison, though none of the differences is significant, and the graph used up to about 2.3 times as many tokens. Numbers and limits: [`docs/results/graph-exploratory.md`](docs/results/graph-exploratory.md).
 
 ## Architecture
 
@@ -112,7 +98,7 @@ flowchart LR
 
 ## Not measured or not done
 
-- The graph has only been compared with the loop in one exploratory run, with the local model. It has not been measured with the cloud model.
+- The graph has only been compared with the loop in one [exploratory run](docs/results/graph-exploratory.md), with the local model. It has not been measured with the cloud model.
 - BM25 search was not part of the measured agent runs.
 - Container test execution (`--sandbox docker`) is written but was never run against a real Docker engine.
 - There is no web service.

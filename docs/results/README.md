@@ -1,6 +1,6 @@
 # Per-task results
 
-These files hold the per-task tables of the measured runs. They are tables of counts, not raw output: the raw run logs stay on the local machine and are not committed. Every number was counted from those logs by a committed script, with no model call.
+These files hold the per-task tables of the measured runs. They are tables of counts, not raw output: the raw run logs stay on the local machine and are not committed. Except for the exploratory run, every number was counted from those logs by a committed script, with no model call.
 
 All runs used the VTK 9.7.1 class reference and the pinned vtk-examples corpus (`eval/fetch_corpus.py`). Measures are set by the plan of each run ([`PREREGISTRATION.md`](../PREREGISTRATION.md)). A table states its limits: 15 tasks per type, one local model (`qwen3:8b`) and one cloud model (`claude-haiku-5-5`), 3 repeats per cell.
 
@@ -9,6 +9,7 @@ All runs used the VTK 9.7.1 class reference and the pinned vtk-examples corpus (
 | `R-01.md` | R-01 (search tasks, local model, tools none, keyword, vector) | totals, paired sign tests and every task, with the current answer key and with the original key of search-05 |
 | `R-02.md` | R-02 (search tasks, local oracle and vector, cloud none, keyword, vector, oracle) | the same, for the local and the cloud run, both keys |
 | `R-04.md` | R-04 (code tasks, local and cloud, tools none and vector) | totals, paired sign tests and every task; the answer key of search tasks plays no part |
+| `graph-exploratory.md` | exploratory run of 2026-12-27 (local model, vector search, loop and graph) | totals, sign test by task and limits; not made by the script below, no per-task table |
 
 ## How the files were made
 
