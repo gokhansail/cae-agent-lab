@@ -54,7 +54,7 @@ The counts in the last column use the widened key; with the original key none of
 - **Not shown:** that search helps the local model on search questions. More tasks got better than worse, but 15 tasks are too few to tell. Vector search was not shown to beat keyword search either.
 - **Code tasks:** vector search was not shown to help the local model in either test. Features are the hard part: at most 8 of 30 feature runs pass in any condition.
 - **A passing test was not always enough:** in 10 of the 180 local code runs the test of the task passed but an existing test of the project failed, so the run counts as failed. All 10 were feature tasks with thinking on. The model is not shown the existing tests.
-- **Cloud model:** it is the ceiling here, so these tasks cannot show whether search helps it. Cost was 0.1234 USD for the search runs and 0.2585 USD for the code runs.
+- **Cloud model:** it is the ceiling here, so these tasks cannot show whether search helps it. Estimated cost, computed from the logged tokens at 0.10 USD per million input tokens and 0.50 USD per million output tokens: 0.1234 USD for the search runs and 0.2585 USD for the code runs.
 
 ### Example: a search that misses
 
@@ -80,15 +80,15 @@ On 2026-12-27 the LangGraph graph was compared with the hand-written loop, both 
 | Code tasks, thinking on (1 repeat) | 5 of 15 | 2 of 15 | 0 / 3, p = 0.250 |
 | Code tasks, thinking off (2 repeats) | 8 of 30 | 4 of 30 | 0 / 2, p = 0.500 |
 
-The graph was not shown to be better or worse than the loop. It used about twice as many tokens on search questions and on code tasks with thinking on, and about 10% more on code tasks with thinking off.
+The loop had more correct or passing runs in every row, but none of the differences is significant, so the graph was not shown to be better or worse. It used about twice as many tokens on search questions and on code tasks with thinking on, and about 10% more on code tasks with thinking off.
 
 Limits of this run:
 
 - The code part stopped at a fixed time, after 119 of 180 planned runs. Only complete repeats are in the table.
-- The computer was busy with other programs, so the time limits were tripled.
-- 7 graph runs (4 search, 3 code) ended with an error and count as failed: the documentation server did not answer within its 30-second limit. The loop did not use that server, so this counts against the graph only.
+- The computer was busy with other programs, so the time limits of a whole run and of a single test were tripled. No run took longer than the original run limit. The 30-second limit of the documentation server was not changed.
+- 7 graph runs (4 search, 3 code) ended with an error and count as failed: the documentation server did not answer in time. The loop did not use that server, so this counts against the graph only.
 - The search code changed after the runs above (the vector search is now exact), so these numbers must not be compared with the earlier tables.
-- The script that started these runs is not in the repository.
+- The scripts that started and analysed these runs are not in the repository, and no per-task table is published for this run, so the numbers cannot be reproduced from the repository alone.
 
 ## Architecture
 
