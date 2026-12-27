@@ -46,6 +46,9 @@ Interface under test:
     tokens. The last line has "outcome" (the words of the loop and the
     runner; "answer" when the graph ended with an answer, also after a
     review that still said revise in round 2) and, for "answer", "answer".
+    After a review it also has "review": the last verdict, "pass" or
+    "revise". An answer whose last verdict is "revise" is printed as usual
+    (exit 0) with one warning line on stderr.
     The graph writes no header line of its own (`ask` writes none either;
     the runner adds its own).
 
@@ -200,6 +203,11 @@ class GraphCase(unittest.TestCase):
     def names(self):
         return [n["node"] for n in self.nodes]
 
+    def warnings(self):
+        """The stderr lines that say the review did not accept the answer."""
+        return [ln for ln in self.proc.stderr.splitlines()
+                if "did not accept this answer" in ln]
+
     def seen(self, index):
         """Everything the model received on its index-th call, as text."""
         self.assertGreater(len(self.received), index,
@@ -353,10 +361,35 @@ class ReviewRoundTests(GraphCase):
         self.assertEqual(len(self.received), 5)
         self.assertEqual(self.last["outcome"], "answer")
         self.assertEqual(self.last["answer"], "vtkSphereSource second")
+        # The answer was not accepted, and the user is told so.
+        self.assertEqual(proc.stdout, "vtkSphereSource second\n")
+        self.assertEqual(len(self.warnings()), 1, proc.stderr)
+        self.assertIn("NOTE_TWO_MARKER", self.warnings()[0])
+        self.assertEqual(self.last["review"], "revise")
 
     def test_a_first_pass_ends_without_a_second_round(self):
         self.graph([end("sphere"), end("vtkSphereSource"), end("pass\nok")])
         self.assertEqual(self.names(), ["rewrite", "search", "work", "review"])
+
+    def test_an_accepted_answer_gives_no_warning_and_logs_pass(self):
+        self.graph([end("sphere"),
+                    end("vtkSphereSource first"),
+                    end("revise\nNOTE_ONE_MARKER"),
+                    end("vtkSphereSource second"),
+                    end("pass\nnow fine")])
+        self.assertEqual(self.proc.returncode, 0, self.proc.stderr)
+        self.assertEqual(self.warnings(), [])
+        self.assertEqual(self.last["review"], "pass")
+
+    def test_a_long_note_stays_on_the_one_warning_line(self):
+        note = "NOTE_START_MARKER\n" + "word " * 200 + "\nNOTE_END_MARKER"
+        self.graph([end("sphere"), end("vtkSphereSource"),
+                    end("revise\n" + note), end("vtkSphereSource"),
+                    end("revise\n" + note)])
+        self.assertEqual(len(self.warnings()), 1, self.proc.stderr)
+        self.assertIn("NOTE_START_MARKER", self.warnings()[0])
+        self.assertLess(len(self.warnings()[0]), 400)
+        self.assertNotIn("NOTE_END_MARKER", self.proc.stderr)
 
 
 class NodeInputTests(GraphCase):
@@ -490,6 +523,19 @@ class SearchReviewCodeCheckTests(GraphCase):
                     end("vtkSphereSource"), end("pass\nok")])
         reviews = [n for n in self.nodes if n["node"] == "review"]
         self.assertEqual([r["verdict"] for r in reviews], ["revise", "pass"])
+
+
+class RejectedCodeAnswerTests(GraphCase):
+    def test_the_program_check_decides_the_verdict_of_the_warning_and_log(self):
+        # The model says pass twice, but the test was never run.
+        self.graph([end("value"), end("done first"), end("pass\nok"),
+                    end("done second"), end("pass\nok")],
+                   question=CODE_QUESTION, project=self.project_fixture())
+        self.assertEqual(self.proc.returncode, 0, self.proc.stderr)
+        self.assertEqual(self.proc.stdout, "done second\n")
+        self.assertEqual(len(self.warnings()), 1, self.proc.stderr)
+        self.assertEqual(self.last["outcome"], "answer")
+        self.assertEqual(self.last["review"], "revise")
 
 
 class CodeTaskTests(GraphCase):

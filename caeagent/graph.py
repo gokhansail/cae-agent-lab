@@ -12,6 +12,8 @@
 
 A last round that did not end with end_turn gives no answer: the outcome says
 how it ended. A last round that leaves the project broken is undone.
+An answer whose last review still says `revise` is returned with a warning
+on stderr; the outcome line of the log holds the last verdict as "review".
 
 A node gets only what it needs: the task text, the search result, the review
 note, for code the last diff and test output. It never gets the turns of
@@ -23,6 +25,7 @@ outcome, as in the loop of caeagent.loop.
 
 import difflib
 import re
+import sys
 import time
 from pathlib import Path
 from typing import TypedDict
@@ -38,6 +41,7 @@ from caeagent.projecttools import CODE_TURN_LIMIT, specs_for
 MAX_QUERIES = 3
 MAX_ROUNDS = 2     # review rounds, so also work rounds
 DIFF_CAP = 3000    # characters of the diff a node gets (8K-token context)
+WARNING_NOTE_CAP = 200  # characters of the review note in the warning line
 # Ways a work round can end without an answer; each is an outcome kind.
 UNFINISHED = ("turn_limit", "repeated_edit", "max_tokens", "refusal")
 PROMPT_FILE = Path(__file__).parent / "graph_prompt.txt"
@@ -119,6 +123,7 @@ class Run:
         self.seen = []  # every tool result of this run (the search check)
         self.original = snapshot(project.root) if project else None
         self.round_start = None
+        self.verdict, self.note = None, ""  # of the last review
 
     # -- helpers --
 
@@ -306,6 +311,7 @@ class Run:
                 verdict, note = "revise", failed + keep
         self.log_node("review", state["round"], started, reply.input_tokens,
                       reply.output_tokens, [], verdict=verdict, note=note)
+        self.verdict, self.note = verdict, note
         return {"verdict": verdict, "note": note}
 
     def unseen_class(self, answer):
@@ -396,7 +402,15 @@ def run(provider, system_prompt, question, corpus, model, thinking, log_file,
         line["message"] = message
     if outcome == "answer":
         line["answer"] = text
+    if runner.verdict:
+        line["review"] = runner.verdict
     if project:
         line.update(project.summary())
     write_line(log_file, line)
+    if outcome == "answer" and runner.verdict == "revise":
+        note = " ".join(runner.note.split())
+        if len(note) > WARNING_NOTE_CAP:
+            note = note[:WARNING_NOTE_CAP] + "..."
+        print("warning: the last review did not accept this answer"
+              + (": " + note if note else ""), file=sys.stderr)
     return outcome, text, message
